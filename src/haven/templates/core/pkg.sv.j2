@@ -1,0 +1,44 @@
+package {{module_name}}_pkg;
+  import uvm_pkg::*;
+  `include "uvm_macros.svh"
+{% if ref_model.dpi_imports is defined %}
+
+  // DPI-C reference model
+{% for imp in ref_model.dpi_imports %}
+  {{imp}}
+{% endfor %}
+{% endif %}
+
+  // Components (dependency order)
+  `include "{{module_name}}_seq_item.sv"
+{% if agents %}
+{% for agent in agents %}
+{% if agent.mode not in ["passive", "reactive"] %}
+  `include "{{module_name}}_{{agent.name}}__sequencer.sv"
+{% endif %}
+{% if agent.mode != "passive" %}
+  `include "{{module_name}}_{{agent.name}}__driver.sv"
+{% endif %}
+  `include "{{module_name}}_{{agent.name}}__monitor.sv"
+  `include "{{module_name}}_{{agent.name}}__subscriber.sv"
+  `include "{{module_name}}_{{agent.name}}__agent.sv"
+{% endfor %}
+  `include "{{module_name}}_subscriber.sv"
+{% else %}
+  `include "{{module_name}}_sequencer.sv"
+  `include "{{module_name}}_driver.sv"
+  `include "{{module_name}}_monitor.sv"
+  `include "{{module_name}}_subscriber.sv"
+  `include "{{module_name}}_agent.sv"
+{% endif %}
+  `include "{{module_name}}_scoreboard.sv"
+  `include "{{module_name}}_env.sv"
+
+  // Sequences
+{% for seq_file in sequence_files %}
+  `include "{{seq_file}}"
+{% endfor %}
+
+  // Test (last — uses sequences)
+  `include "{{module_name}}_test.sv"
+endpackage

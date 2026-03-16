@@ -1,0 +1,49 @@
+// Template-generated — single-FIFO self-check scoreboard
+class {{module_name}}_scoreboard extends uvm_scoreboard;
+  `uvm_component_utils({{module_name}}_scoreboard)
+
+  uvm_tlm_analysis_fifo #({{module_name}}_seq_item) actual_fifo;
+
+  int pass_count = 0;
+  int fail_count = 0;
+  int total_count = 0;
+
+  function new(string name = "{{module_name}}_scoreboard", uvm_component parent = null);
+    super.new(name, parent);
+  endfunction
+
+  function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    actual_fifo = new("actual_fifo", this);
+  endfunction
+
+  task run_phase(uvm_phase phase);
+    {{module_name}}_seq_item txn;
+    forever begin
+      actual_fifo.get(txn);
+      check_transaction(txn);
+    end
+  endtask
+
+  function void check_transaction({{module_name}}_seq_item txn);
+    total_count++;
+{% if ref_model.dpi_call is defined %}
+    {{ref_model.dpi_call}}
+{% endif %}
+{% for sig in check_outputs %}
+    if ($isunknown(txn.{{sig.name}})) begin
+      return;  // Skip X/Z values (e.g. during reset)
+    end
+    if (txn.{{sig.name}} !== txn.exp_{{sig.name}}) begin
+      `uvm_error("SCOREBOARD", $sformatf("MISMATCH on {{sig.name}}: actual=0x%0h expected=0x%0h", txn.{{sig.name}}, txn.exp_{{sig.name}}))
+      fail_count++;
+      return;
+    end
+{% endfor %}
+    pass_count++;
+  endfunction
+
+  function void report_phase(uvm_phase phase);
+    `uvm_info("SCOREBOARD", $sformatf("Results: %0d PASS, %0d FAIL out of %0d transactions", pass_count, fail_count, total_count), UVM_LOW)
+  endfunction
+endclass

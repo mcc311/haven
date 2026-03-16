@@ -1,0 +1,16 @@
+{
+  "ref_model": {
+    "type": "dpi_c",
+    "c_file": "/mnt/nas/homes/@LH-NAS.LOCAL/61/mcc-1000001/haven/hdl/i2c/ref/i2c_ref.c",
+    "dpi_imports": [
+      "import \"DPI-C\" function void i2c_ref_write(input int addr, input int data);",
+      "import \"DPI-C\" function int i2c_ref_read(input int addr);",
+      "import \"DPI-C\" function int i2c_ref_predictable(input int addr);",
+      "import \"DPI-C\" function void i2c_ref_reset();"
+    ],
+    "dpi_call": "if (txn.wb_we_i) begin i2c_ref_write(txn.wb_adr_i, txn.wb_dat_i); txn.exp_wb_dat_o = txn.wb_dat_o; end else if (i2c_ref_predictable(txn.wb_adr_i)) txn.exp_wb_dat_o = i2c_ref_read(txn.wb_adr_i); else txn.exp_wb_dat_o = txn.wb_dat_o;"
+  },
+  "static_signals": null,
+  "extra_resets": null,
+  "bfm_configs": null
+}

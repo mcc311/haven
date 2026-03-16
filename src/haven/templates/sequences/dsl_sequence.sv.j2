@@ -1,0 +1,54 @@
+// DSL-generated sequence: {{ seq.name }}
+// {{ seq.description }}
+class {{ seq.name }} extends uvm_sequence #({{ module_name }}_seq_item);
+  `uvm_object_utils({{ seq.name }})
+
+{% for param in seq.params %}
+{% if param.type == "int" %}
+  static int {{ param.name }} = {{ param.default if param.default is not none else 0 }};
+{% elif param.type == "enum" %}
+  static string {{ param.name }} = "{{ param.default if param.default is not none else '' }}";
+{% elif param.type == "bool" %}
+  static bit {{ param.name }} = {{ param.default if param.default is not none else 0 }};
+{% endif %}
+{% endfor %}
+{% if seq.params %}
+  static bit _params_loaded = 0;
+{% endif %}
+
+{% for proto in bfm_protocols %}
+  virtual {{proto}}_bfm {{proto}}_bfm_h;
+{% endfor %}
+
+  function new(string name = "{{ seq.name }}");
+    super.new(name);
+  endfunction
+
+  task body();
+    {{ module_name }}_seq_item txn;
+{% for local in seq.locals %}
+    {{ local.type }} [{{ local.width - 1 }}:0] {{ local.name }};
+{% endfor %}
+
+{% if seq.params %}
+    // Load BO-tunable params via plusargs (once)
+    if (!_params_loaded) begin
+{% for param in seq.params %}
+{% if param.type == "int" %}
+      void'($value$plusargs("{{ param.name | upper }}=%d", {{ param.name }}));
+{% endif %}
+{% endfor %}
+      _params_loaded = 1;
+    end
+
+{% endif %}
+{% for proto in bfm_protocols %}
+    // Get BFM virtual interface handle
+    if ({{proto}}_bfm_h == null) begin
+      if (!uvm_config_db#(virtual {{proto}}_bfm)::get(null, "", "{{proto}}_bfm", {{proto}}_bfm_h))
+        `uvm_fatal("NO_BFM", "{{proto}}_bfm handle not found in config DB")
+    end
+{% endfor %}
+{{ rendered_steps }}
+  endtask
+endclass

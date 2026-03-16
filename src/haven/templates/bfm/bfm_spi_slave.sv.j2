@@ -1,0 +1,117 @@
+// BFM: SPI Slave (template-generated)
+// Fixed-response SPI slave: always drives FIXED_RESP on MISO.
+// For CPHA=0: pre-drives MSB before first sample, drives remaining bits
+// on negedge sclk, reloads every DATA_WIDTH-1 negedge drives.
+interface spi_slave_bfm #(
+  parameter DATA_WIDTH = {{params.get('data_width', 8)}},
+  parameter CPOL       = {{params.get('cpol', 0)}},
+  parameter CPHA       = {{params.get('cpha', 0)}}
+)(
+  input  logic clk,
+  input  logic rst,
+  input  logic sclk,
+  input  logic mosi,
+  output logic miso,
+  input  logic ss_n
+);
+
+  localparam logic [DATA_WIDTH-1:0] FIXED_RESP = {{params.get('default_response', "'hA3")}};
+  localparam SAMPLE_ON_POSEDGE = (CPOL == CPHA);
+
+  logic [DATA_WIDTH-1:0] tx_shift;
+  logic [$clog2(DATA_WIDTH)-1:0] drv_cnt;
+  logic need_predrive;
+  int transfer_count = 0;
+
+  initial begin
+    drv_cnt = 0;
+    need_predrive = 0;
+    if (SAMPLE_ON_POSEDGE) begin
+      // CPHA=0: pre-drive MSB, pre-shift for negedge drives
+      miso = FIXED_RESP[DATA_WIDTH-1];
+      tx_shift = {FIXED_RESP[DATA_WIDTH-2:0], 1'b0};
+    end else begin
+      miso = 1'bz;
+      tx_shift = FIXED_RESP;
+    end
+  end
+
+  // ---- Pre-drive on system clock (CPHA=0 only) ----
+  // After the last negedge drive, set MISO to MSB for the next transfer's
+  // first sample (which may use the invisible swallowed posedge).
+  generate
+    if (SAMPLE_ON_POSEDGE) begin : gen_predrive
+      always @(posedge clk) begin
+        if (need_predrive) begin
+          miso <= FIXED_RESP[DATA_WIDTH-1];
+          need_predrive <= 1'b0;
+        end
+      end
+    end
+  endgenerate
+
+  // ---- Drive MISO ----
+  generate
+    if (SAMPLE_ON_POSEDGE) begin : gen_drive_neg
+      // CPHA=0: drive on negedge sclk.
+      // This DUT swallows the last posedge (sck_en drops simultaneously),
+      // so there are DATA_WIDTH-1 visible negedges per transfer.
+      // The MSB is handled by pre-drive; negedge drives bits [DATA_WIDTH-2:0].
+      always @(negedge sclk) begin
+        if (!ss_n && !rst) begin
+          miso <= tx_shift[DATA_WIDTH-1];
+          if (drv_cnt == DATA_WIDTH - 2) begin
+            // Last negedge drive of this transfer — reload for next
+            tx_shift <= {FIXED_RESP[DATA_WIDTH-2:0], 1'b0};
+            drv_cnt <= 0;
+            need_predrive <= 1'b1;
+            transfer_count <= transfer_count + 1;
+          end else begin
+            tx_shift <= {tx_shift[DATA_WIDTH-2:0], 1'b0};
+            drv_cnt <= drv_cnt + 1;
+          end
+        end
+      end
+    end else begin : gen_drive_pos
+      // CPHA=1: drive on posedge sclk (all DATA_WIDTH bits)
+      always @(posedge sclk) begin
+        if (!ss_n && !rst) begin
+          miso <= tx_shift[DATA_WIDTH-1];
+          if (drv_cnt == DATA_WIDTH - 1) begin
+            tx_shift <= FIXED_RESP;
+            drv_cnt <= 0;
+            transfer_count <= transfer_count + 1;
+          end else begin
+            tx_shift <= {tx_shift[DATA_WIDTH-2:0], 1'b0};
+            drv_cnt <= drv_cnt + 1;
+          end
+        end
+      end
+    end
+  endgenerate
+
+  // On SS assertion, reset state
+  always @(negedge ss_n) begin
+    drv_cnt <= 0;
+    if (SAMPLE_ON_POSEDGE) begin
+      miso <= FIXED_RESP[DATA_WIDTH-1];
+      tx_shift <= {FIXED_RESP[DATA_WIDTH-2:0], 1'b0};
+    end else begin
+      tx_shift <= FIXED_RESP;
+    end
+  end
+
+  // On SS deassert, tristate MISO
+  always @(posedge ss_n) begin
+    miso <= 1'bz;
+  end
+
+  // ---- Final summary ----
+  final begin
+    $display("[BFM_SPI] Summary: %0d transfers completed (fixed response=0x%0h)",
+             transfer_count, FIXED_RESP);
+    if (transfer_count == 0)
+      $display("[BFM_SPI] WARNING: No SPI transfers observed");
+  end
+
+endinterface

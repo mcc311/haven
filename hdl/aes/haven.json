@@ -1,0 +1,13 @@
+{
+  "ref_model": {
+    "type": "dpi_c",
+    "c_file": "/mnt/nas/homes/@LH-NAS.LOCAL/61/mcc-1000001/haven/hdl/aes/ref/aes_ref.c",
+    "dpi_imports": [
+      "import \"DPI-C\" function void aes_ref(input bit [255:0] key, input int keylen, input int encdec, input bit [127:0] block_in, output bit [127:0] block_out);"
+    ],
+    "dpi_call": "aes_ref(txn.key, txn.keylen, txn.encdec, txn.block, txn.exp_result);"
+  },
+  "static_signals": null,
+  "extra_resets": null,
+  "bfm_configs": null
+}

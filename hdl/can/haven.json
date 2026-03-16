@@ -1,0 +1,14 @@
+{
+  "ref_model": {
+    "type": "dpi_c",
+    "c_file": "/mnt/nas/homes/@LH-NAS.LOCAL/61/mcc-1000001/haven/hdl/can/ref/can_ref.c",
+    "dpi_imports": [
+      "import \"DPI-C\" function shortint unsigned can_crc15(input byte unsigned bits[], input int bit_count);",
+      "import \"DPI-C\" function int can_check_frame_crc(input int id, input int is_ext, input int rtr, input int dlc, input byte unsigned data[], input shortint unsigned crc);"
+    ],
+    "dpi_call": ""
+  },
+  "static_signals": null,
+  "extra_resets": null,
+  "bfm_configs": null
+}

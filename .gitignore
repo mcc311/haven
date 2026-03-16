@@ -1,0 +1,81 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environment
+.venv/
+venv/
+
+# uv
+uv.lock
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Environment
+.env
+
+# EDA tool outputs
+simv
+simv_*
+*.daidir/
+csrc/
+*.fsdb
+*.vpd
+*.vcd
+cov.vdb/
+urgReport/
+*.log
+DVEfiles/
+*.key
+*.rc
+vc_hdrs.h
+
+# SpyGlass
+spyglass_reports/
+*.sgdc
+
+# Verdi
+*.nFSM
+verdiLog/
+novas.*
+
+# VC Formal
+*.tcl~
+deadcode_report.txt
+
+# HAVEN output
+output/*/
+results/
+
+# Mutation testing
+*/mutations/
+
+# UVM² baselines
+hdl/uvm2_*/
+
+# Paper vendor template
+paper/IEEEtran/
+
+# Paper PDFs (built artifacts)
+paper/*.pdf
+
+# Per-design best-run snapshots
+hdl/*/.haven_best.json
+
+# LaTeX build artifacts
+paper/*.aux
+paper/*.out
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,32 @@
+[project]
+name = "haven"
+version = "0.1.0"
+description = "Hybrid Automated Verification ENgine — automated UVM testbench generation"
+authors = [
+    { email = "mcc.cs11@nycu.edu.tw" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "jinja2>=3.1.6",
+    "langchain-openai>=1.1.10",
+    "langgraph>=1.0.9",
+    "matplotlib>=3.10.8",
+    "python-dotenv>=1.2.1",
+    "scikit-optimize>=0.10",
+]
+
+[project.scripts]
+haven = "haven.main:cli"
+
+[build-system]
+requires = ["uv_build>=0.9.10,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.2",
+    "ruff>=0.15.2",
+]

@@ -1,0 +1,172 @@
+// BFM: I2C Slave (template-generated)
+// Responds to I2C transactions targeting the configured address.
+// Provides read data from an internal register bank.
+interface i2c_slave_bfm #(
+  parameter ADDR_7BIT  = {{params.get('slave_addr', "7'h50")}},
+  parameter REG_DEPTH  = {{params.get('reg_depth', 16)}}
+)(
+  input  logic clk,
+  input  logic rst,
+  inout  wire  sda,
+  input  logic scl
+);
+
+  // Internal state
+  typedef enum logic [3:0] {
+    IDLE, START, ADDR, ADDR_ACK,
+    WRITE_DATA, WRITE_ACK,
+    READ_DATA, READ_ACK,
+    STOP
+  } state_e;
+
+  state_e state;
+  logic [7:0] shift_reg;
+  logic [3:0] bit_cnt;
+  logic       sda_out;
+  logic       sda_oe;
+  logic       rw_bit;        // 0=write, 1=read
+  logic [7:0] reg_addr;
+  logic [7:0] regs [0:REG_DEPTH-1];
+
+  // Tri-state SDA
+  assign sda = sda_oe ? sda_out : 1'bz;
+
+  // SDA/SCL edge detection (synchronized to system clock)
+  logic sda_d, scl_d;
+  wire  sda_fall = sda_d & ~sda;
+  wire  sda_rise = ~sda_d & sda;
+  wire  scl_fall = scl_d & ~scl;
+  wire  scl_rise = ~scl_d & scl;
+
+  always @(posedge clk) begin
+    sda_d <= sda;
+    scl_d <= scl;
+  end
+
+  // Start/Stop detection
+  wire start_det = sda_fall & scl;   // SDA falls while SCL high
+  wire stop_det  = sda_rise & scl;   // SDA rises while SCL high
+
+  initial begin
+    state = IDLE;
+    sda_out = 1'b1;
+    sda_oe = 1'b0;
+    shift_reg = '0;
+    bit_cnt = '0;
+    rw_bit = 1'b0;
+    reg_addr = '0;
+    for (int i = 0; i < REG_DEPTH; i++)
+      regs[i] = i[7:0];  // pre-fill with known pattern
+  end
+
+  always @(posedge clk) begin
+    if (rst) begin
+      state <= IDLE;
+      sda_oe <= 1'b0;
+      bit_cnt <= '0;
+    end else begin
+      // Priority: start/stop override current state
+      if (start_det) begin
+        state <= ADDR;
+        bit_cnt <= '0;
+        sda_oe <= 1'b0;
+      end else if (stop_det) begin
+        state <= IDLE;
+        sda_oe <= 1'b0;
+      end else if (scl_rise) begin
+        // Sample on SCL rising edge
+        case (state)
+          ADDR: begin
+            shift_reg <= {shift_reg[6:0], sda};
+            if (bit_cnt == 7) begin
+              bit_cnt <= '0;
+              // Check address match
+              if ({shift_reg[6:0], sda} >> 1 == ADDR_7BIT[6:0]) begin
+                rw_bit <= sda;  // LSB is R/W
+                state <= ADDR_ACK;
+              end else begin
+                state <= IDLE;  // Not for us
+              end
+            end else begin
+              bit_cnt <= bit_cnt + 1;
+            end
+          end
+
+          WRITE_DATA: begin
+            shift_reg <= {shift_reg[6:0], sda};
+            if (bit_cnt == 7) begin
+              bit_cnt <= '0;
+              state <= WRITE_ACK;
+            end else begin
+              bit_cnt <= bit_cnt + 1;
+            end
+          end
+
+          READ_ACK: begin
+            // Master ACK/NACK for read data
+            if (sda == 1'b0) begin
+              // ACK — send next byte
+              reg_addr <= reg_addr + 1;
+              state <= READ_DATA;
+              bit_cnt <= '0;
+            end else begin
+              // NACK — stop reading
+              state <= IDLE;
+              sda_oe <= 1'b0;
+            end
+          end
+
+          default: ;
+        endcase
+      end else if (scl_fall) begin
+        // Drive on SCL falling edge
+        case (state)
+          ADDR_ACK: begin
+            sda_oe <= 1'b1;
+            sda_out <= 1'b0;  // ACK
+            if (rw_bit) begin
+              state <= READ_DATA;
+              bit_cnt <= '0;
+              shift_reg <= regs[reg_addr[$clog2(REG_DEPTH)-1:0]];
+            end else begin
+              state <= WRITE_DATA;
+              bit_cnt <= '0;
+            end
+          end
+
+          WRITE_ACK: begin
+            sda_oe <= 1'b1;
+            sda_out <= 1'b0;  // ACK
+            // First write byte = register address, subsequent = data
+            if (reg_addr == 8'hFF) begin
+              reg_addr <= shift_reg;
+            end else begin
+              regs[reg_addr[$clog2(REG_DEPTH)-1:0]] <= shift_reg;
+              reg_addr <= reg_addr + 1;
+            end
+            state <= WRITE_DATA;
+            bit_cnt <= '0;
+          end
+
+          READ_DATA: begin
+            sda_oe <= 1'b1;
+            sda_out <= shift_reg[7];
+            shift_reg <= {shift_reg[6:0], 1'b0};
+            if (bit_cnt == 7) begin
+              bit_cnt <= '0;
+              sda_oe <= 1'b0;  // Release for master ACK/NACK
+              state <= READ_ACK;
+            end else begin
+              bit_cnt <= bit_cnt + 1;
+            end
+          end
+
+          default: begin
+            sda_oe <= 1'b0;
+          end
+        endcase
+      end
+    end
+  end
+
+endinterface

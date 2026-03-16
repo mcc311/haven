@@ -1,0 +1,28 @@
++incdir+.
+{% for rtl_dir in rtl_dirs %}
++incdir+{{rtl_dir}}
+{% endfor %}
+
+// RTL sources (absolute paths)
+{% for rtl_file in rtl_files %}
+{{rtl_file}}
+{% endfor %}
+{% if ref_model.c_file is defined %}
+
+// DPI-C reference model
+{{ref_model.c_file}}
+{% endif %}
+
+{% for bfm in bfm_configs or [] %}
+// BFM: {{bfm.protocol}}
+bfm_{{bfm.protocol}}.sv
+{% endfor %}
+
+// Interface (outside package)
+{{module_name}}_interface.sv
+
+// UVM package (imports uvm_pkg, includes all components)
+{{module_name}}_pkg.sv
+
+// Top (imports both packages)
+{{module_name}}_top.sv

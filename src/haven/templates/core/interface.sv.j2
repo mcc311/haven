@@ -1,0 +1,40 @@
+// Template-generated — no LLM needed
+interface {{module_name}}_if(input logic {{clock.port}}, input logic {{reset.name}});
+  // {{clock.port}} and {{reset.name}} are passed as input ports from the top module
+{% for sig in io.inputs %}
+{% if sig.high_bit is defined and sig.high_bit > 0 %}
+  logic [{{sig.high_bit}}:0] {{sig.name}};
+{% elif sig.width > 1 %}
+  logic [{{sig.width-1}}:0] {{sig.name}};
+{% else %}
+  logic {{sig.name}};
+{% endif %}
+{% endfor %}
+{% for sig in io.outputs %}
+{% if sig.high_bit is defined and sig.high_bit > 0 %}
+  logic [{{sig.high_bit}}:0] {{sig.name}};
+{% elif sig.width > 1 %}
+  logic [{{sig.width-1}}:0] {{sig.name}};
+{% else %}
+  logic {{sig.name}};
+{% endif %}
+{% endfor %}
+{% for sig in io.inouts|default([]) %}
+{% if sig.high_bit is defined and sig.high_bit > 0 %}
+  wire [{{sig.high_bit}}:0] {{sig.name}};
+{% elif sig.width > 1 %}
+  wire [{{sig.width-1}}:0] {{sig.name}};
+{% else %}
+  wire {{sig.name}};
+{% endif %}
+{% endfor %}
+
+  modport driver_mp(
+    input  {{clock.port}}, {{reset.name}},
+    output {% for sig in io.inputs %}{{sig.name}}{% if not loop.last %}, {% endif %}{% endfor %},
+    input  {% for sig in io.outputs %}{{sig.name}}{% if not loop.last %}, {% endif %}{% endfor %}{% if io.inouts|default([]) %},
+    inout  {% for sig in io.inouts %}{{sig.name}}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}  );
+
+  modport monitor_mp(
+    input {{clock.port}}, {{reset.name}}, {% for sig in all_signals %}{{sig.name}}{% if not loop.last %}, {% endif %}{% endfor %}  );
+endinterface

@@ -1,0 +1,40 @@
+// Template-generated
+class {{module_name}}_test extends uvm_test;
+  `uvm_component_utils({{module_name}}_test)
+
+  {{module_name}}_env m_env;
+
+  function new(string name = "{{module_name}}_test", uvm_component parent = null);
+    super.new(name, parent);
+  endfunction
+
+  function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    m_env = {{module_name}}_env::type_id::create("m_env", this);
+  endfunction
+
+  task run_phase(uvm_phase phase);
+    phase.raise_objection(this);
+{% for seq_class in sequence_classes %}
+    begin : seq_{{loop.index}}_guard
+      fork : seq_{{loop.index}}_fork
+        begin
+          {{seq_class}} seq_{{loop.index}};
+          seq_{{loop.index}} = {{seq_class}}::type_id::create("seq_{{loop.index}}");
+{% if primary_agent_name %}
+          seq_{{loop.index}}.start(m_env.m_{{primary_agent_name}}.m_sequencer);
+{% else %}
+          seq_{{loop.index}}.start(m_env.m_agent.m_sequencer);
+{% endif %}
+        end
+        begin
+          #(100_000_000);  // 100ms timeout per sequence
+          `uvm_warning("SEQ_TIMEOUT", "Sequence {{seq_class}} timed out — moving on")
+        end
+      join_any
+      disable seq_{{loop.index}}_fork;
+    end : seq_{{loop.index}}_guard
+{% endfor %}
+    phase.drop_objection(this);
+  endtask
+endclass

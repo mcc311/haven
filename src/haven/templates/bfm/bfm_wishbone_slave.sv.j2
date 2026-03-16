@@ -1,0 +1,102 @@
+// BFM: Wishbone Slave ACK Responder (template-generated)
+// Responds to Wishbone bus cycles with configurable wait states.
+// Optional memory array for read-back.
+interface wishbone_slave_bfm #(
+  parameter DATA_WIDTH  = {{params.get('data_width', 32)}},
+  parameter ADDR_WIDTH  = {{params.get('addr_width', 32)}},
+  parameter WAIT_STATES = {{params.get('wait_states', 0)}},
+  parameter MEM_DEPTH   = {{params.get('mem_depth', 256)}}
+)(
+  input  logic                  clk,
+  input  logic                  rst,
+  input  logic                  cyc_i,
+  input  logic                  stb_i,
+  input  logic                  we_i,
+{% if signals.get('sel') or signals.get('sel_i') %}
+  input  logic [DATA_WIDTH/8-1:0] sel_i,
+{% endif %}
+  input  logic [ADDR_WIDTH-1:0] adr_i,
+  input  logic [DATA_WIDTH-1:0] dat_i,
+  output logic [DATA_WIDTH-1:0] dat_o,
+  output logic                  ack_o
+{% if signals.get('err') or signals.get('err_o') %}
+  , output logic                err_o
+{% endif %}
+);
+
+  // Internal memory
+  logic [DATA_WIDTH-1:0] mem [0:MEM_DEPTH-1];
+
+  // Wait state counter
+  logic [$clog2(WAIT_STATES+2)-1:0] wait_cnt;
+  logic pending;
+
+  initial begin
+    ack_o = 1'b0;
+{% if signals.get('err') or signals.get('err_o') %}
+    err_o = 1'b0;
+{% endif %}
+    dat_o = '0;
+    wait_cnt = '0;
+    pending = 1'b0;
+    for (int i = 0; i < MEM_DEPTH; i++)
+      mem[i] = '0;
+  end
+
+  always @(posedge clk) begin
+    if (rst) begin
+      ack_o <= 1'b0;
+      dat_o <= '0;
+      wait_cnt <= '0;
+      pending <= 1'b0;
+    end else begin
+      ack_o <= 1'b0;
+
+      if (cyc_i && stb_i && !pending && !ack_o) begin
+        if (WAIT_STATES == 0) begin
+          // Immediate ACK
+          ack_o <= 1'b1;
+          if (we_i) begin
+            mem[adr_i[$clog2(MEM_DEPTH)-1:0]] <= dat_i;
+          end else begin
+            dat_o <= mem[adr_i[$clog2(MEM_DEPTH)-1:0]];
+          end
+        end else begin
+          pending <= 1'b1;
+          wait_cnt <= '0;
+        end
+      end
+
+      if (pending) begin
+        if (wait_cnt >= WAIT_STATES) begin
+          ack_o <= 1'b1;
+          pending <= 1'b0;
+          wait_cnt <= '0;
+          if (we_i) begin
+            mem[adr_i[$clog2(MEM_DEPTH)-1:0]] <= dat_i;
+          end else begin
+            dat_o <= mem[adr_i[$clog2(MEM_DEPTH)-1:0]];
+          end
+        end else begin
+          wait_cnt <= wait_cnt + 1;
+        end
+      end
+    end
+  end
+
+  // === Callable tasks (invoked by memory_write DSL steps) ===
+  task automatic backdoor_write(
+    input logic [ADDR_WIDTH-1:0] addr,
+    input logic [DATA_WIDTH-1:0] data
+  );
+    mem[addr[$clog2(MEM_DEPTH)-1:0]] = data;
+  endtask
+
+  task automatic backdoor_read(
+    input  logic [ADDR_WIDTH-1:0] addr,
+    output logic [DATA_WIDTH-1:0] data
+  );
+    data = mem[addr[$clog2(MEM_DEPTH)-1:0]];
+  endtask
+
+endinterface

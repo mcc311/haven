@@ -1,0 +1,13 @@
+{
+  "ref_model": {
+    "type": "dpi_c",
+    "c_file": "/mnt/nas/homes/@LH-NAS.LOCAL/61/mcc-1000001/haven/hdl/alu/ref/alu_ref.c",
+    "dpi_imports": [
+      "import \"DPI-C\" function void alu_ref(input int op, input int a, input int b, output int result, output int flags);"
+    ],
+    "dpi_call": "alu_ref(txn.op, txn.a, txn.b, txn.exp_result, txn.exp_flags);"
+  },
+  "static_signals": null,
+  "extra_resets": null,
+  "bfm_configs": null
+}

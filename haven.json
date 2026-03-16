@@ -1,0 +1,34 @@
+{
+  "llm": {
+    "planning_model": "gpt-5.2",
+    "coding_model": "gpt-5.2-codex",
+    "temperature": 0.3
+  },
+  "simulation": {
+    "tool": "vcs",
+    "sim_retry_limit": 5,
+    "cov_retry_limit": 3,
+    "cov_threshold": 100.0,
+    "timeout_seconds": 300
+  },
+  "eda_tools": {
+    "vcs": {
+      "bin": "vcs",
+      "flags": ["-sverilog", "-ntb_opts", "uvm", "-cm", "line+branch+tgl+fsm+cond"]
+    },
+    "urg": {
+      "bin": "urg",
+      "format": "text",
+      "metrics": ["line", "branch", "tgl", "fsm", "cond"]
+    },
+    "vc_formal": {
+      "bin": "vcf",
+      "enabled": true
+    }
+  },
+  "bayesian_opt": {
+    "max_iterations": 30,
+    "acquisition_function": "EI",
+    "initial_random_points": 2
+  }
+}

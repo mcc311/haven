@@ -1,0 +1,35 @@
+{
+  "ref_model": {
+    "type": "dpi_c",
+    "c_file": "/mnt/nas/homes/@LH-NAS.LOCAL/61/mcc-1000001/haven/hdl/sdram/ref/sdram_ref.c",
+    "dpi_imports": [
+      "import \"DPI-C\" function void sdram_ref_reset();",
+      "import \"DPI-C\" function void sdram_ref_write(input int addr, input int data, input int sel);",
+      "import \"DPI-C\" function int sdram_ref_read(input int addr);"
+    ],
+    "dpi_call": "txn.exp_read_data = sdram_ref_read(txn.addr);"
+  },
+  "static_signals": {
+    "cfg_sdr_en": "1'b1",
+    "cfg_sdr_width": "2'b01",
+    "cfg_colbits": "2'b01",
+    "cfg_sdr_mode_reg": "13'h0033",
+    "cfg_sdr_tras_d": "4'd5",
+    "cfg_sdr_trp_d": "4'd2",
+    "cfg_sdr_trcd_d": "4'd2",
+    "cfg_sdr_cas": "3'd3",
+    "cfg_sdr_trcar_d": "4'd8",
+    "cfg_sdr_twr_d": "4'd2",
+    "cfg_sdr_rfsh": "12'd780",
+    "cfg_sdr_rfmax": "3'd4",
+    "cfg_req_depth": "2'd2"
+  },
+  "extra_resets": [
+    {
+      "signal": "sdram_resetn",
+      "level": "low",
+      "delay_ns": 150
+    }
+  ],
+  "bfm_configs": null
+}

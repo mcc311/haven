@@ -1,0 +1,91 @@
+// BFM: UART Serial (template-generated)
+// Sends random bytes on RX pin, monitors TX pin. 8N1, LSB-first.
+interface uart_serial_bfm #(
+  parameter CLK_FREQ = {{params.get('clk_freq', 1843200)}},
+  parameter BAUDRATE = {{params.get('baudrate', 115200)}},
+  parameter TX_COUNT = {{params.get('tx_count', 64)}}
+)(
+  input  logic clk,
+  input  logic rst,
+  input  logic tx,    // DUT's TX output — we monitor this
+  output logic rx     // DUT's RX input  — we drive this
+);
+
+  localparam BIT_DIV = (CLK_FREQ / BAUDRATE) - 1;
+  localparam HALF_BIT = BIT_DIV / 2;
+
+  int tx_recv_count = 0;   // bytes received from DUT TX
+  int rx_send_count = 0;   // bytes sent to DUT RX
+  logic [7:0] last_tx_byte;
+  logic [7:0] last_rx_byte;
+
+  // ---- RX Driver: send serial data to DUT ----
+  // Periodically sends random bytes on the rx line.
+  initial begin
+    rx = 1'b1;  // idle high
+    @(negedge rst);  // wait for reset deassert
+    repeat (BIT_DIV * 20) @(posedge clk);  // settle time
+
+    repeat (TX_COUNT) begin
+      automatic logic [7:0] data;
+      data = $urandom_range(0, 255);
+      send_byte(data);
+      // Inter-byte gap: 2-10 bit periods
+      repeat ((2 + $urandom_range(0, 8)) * (BIT_DIV + 1)) @(posedge clk);
+    end
+  end
+
+  task send_byte(input logic [7:0] data);
+    int i;
+    last_rx_byte = data;
+    // Start bit
+    rx = 1'b0;
+    repeat (BIT_DIV + 1) @(posedge clk);
+    // 8 data bits, LSB first
+    for (i = 0; i < 8; i++) begin
+      rx = data[i];
+      repeat (BIT_DIV + 1) @(posedge clk);
+    end
+    // Stop bit
+    rx = 1'b1;
+    repeat (BIT_DIV + 1) @(posedge clk);
+    rx_send_count++;
+  endtask
+
+  // ---- TX Monitor: capture serial data from DUT ----
+  // Detects start bit on tx line, samples 8 data bits, validates stop.
+  always begin : tx_monitor
+    @(negedge tx);  // start bit detected
+    if (rst) begin
+      @(posedge tx or posedge clk);
+    end else begin
+      automatic logic [7:0] data;
+      automatic int i;
+      // Wait to center of start bit
+      repeat (HALF_BIT) @(posedge clk);
+      // Verify still low (valid start)
+      if (tx == 1'b0) begin
+        // Sample 8 data bits at center
+        for (i = 0; i < 8; i++) begin
+          repeat (BIT_DIV + 1) @(posedge clk);
+          data[i] = tx;
+        end
+        // Sample stop bit
+        repeat (BIT_DIV + 1) @(posedge clk);
+        if (tx == 1'b1) begin
+          last_tx_byte = data;
+          tx_recv_count++;
+        end
+      end
+    end
+  end
+
+  // ---- Final summary ----
+  final begin
+    $display("[BFM_UART] Summary: sent %0d bytes to DUT, received %0d bytes from DUT",
+             rx_send_count, tx_recv_count);
+    if (rx_send_count == 0 && tx_recv_count == 0)
+      $display("[BFM_UART] WARNING: No UART transfers observed");
+  end
+
+endinterface

@@ -1,0 +1,54 @@
+// Template-generated direct monitor — deterministic, no LLM needed
+class {{class_name}} extends uvm_monitor;
+  `uvm_component_utils({{class_name}})
+
+  uvm_analysis_port #({{module_name}}_seq_item) ap;
+  virtual {{module_name}}_if vif;
+
+  function new(string name = "{{class_name}}", uvm_component parent = null);
+    super.new(name, parent);
+  endfunction
+
+  function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    ap = new("ap", this);
+    if (!uvm_config_db#(virtual {{module_name}}_if)::get(this, "", "vif", vif))
+      `uvm_fatal(get_type_name(), "Failed to get vif from config_db")
+  endfunction
+
+  task run_phase(uvm_phase phase);
+    {{module_name}}_seq_item txn;
+
+    // Wait for reset deassert
+{% if reset.level == "high" %}
+    wait(vif.{{reset.name}} == 1'b0);
+{% else %}
+    wait(vif.{{reset.name}} == 1'b1);
+{% endif %}
+
+    forever begin
+      @(posedge vif.{{clock.port}});
+{% if handshake %}
+      // Sample on handshake completion
+{% if handshake.type == "ready" %}
+      if (vif.{{handshake.ready}}) begin
+{% elif handshake.type == "done" %}
+      if (vif.{{handshake.done}}) begin
+{% elif handshake.type == "valid_ready" %}
+      if (vif.{{handshake.valid}} && vif.{{handshake.ready}}) begin
+{% elif handshake.type == "busy" %}
+      if (!vif.{{handshake.busy}}) begin
+{% endif %}
+{% else %}
+      begin
+{% endif %}
+        txn = {{module_name}}_seq_item::type_id::create("txn");
+{% for sig in all_signals %}
+        txn.{{sig.name}} = vif.{{sig.name}};
+{% endfor %}
+        ap.write(txn);
+      end
+    end
+  endtask
+
+endclass

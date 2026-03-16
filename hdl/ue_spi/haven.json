@@ -1,0 +1,31 @@
+{
+  "ref_model": {
+    "type": "dpi_c",
+    "c_file": "/mnt/nas/homes/@LH-NAS.LOCAL/61/mcc-1000001/haven/hdl/ue_spi/ref/spi_lite_ref.c",
+    "dpi_imports": [
+      "import \"DPI-C\" function void spi_lite_ref_write(input int addr, input int data);",
+      "import \"DPI-C\" function int  spi_lite_ref_read(input int addr);",
+      "import \"DPI-C\" function void spi_lite_ref_reset();"
+    ],
+    "dpi_call": "if (txn.cfg_we) begin spi_lite_ref_write(txn.cfg_awaddr_i, txn.cfg_wdata_i); txn.exp_cfg_rdata_o = txn.cfg_rdata_o; end else begin if ((txn.cfg_araddr_i & 8'hFF) == 8'h20 || (txn.cfg_araddr_i & 8'hFF) == 8'h64 || (txn.cfg_araddr_i & 8'hFF) == 8'h6C) txn.exp_cfg_rdata_o = txn.cfg_rdata_o; else txn.exp_cfg_rdata_o = spi_lite_ref_read(txn.cfg_araddr_i); end"
+  },
+  "static_signals": null,
+  "extra_resets": null,
+  "bfm_configs": [
+    {
+      "protocol": "spi_slave",
+      "signals": {
+        "sclk": "spi_clk_o",
+        "mosi": "spi_mosi_o",
+        "miso": "spi_miso_i",
+        "ss_n": "spi_cs_o"
+      },
+      "params": {
+        "ss_width": 8,
+        "data_width": 8,
+        "sck_divider_param": "C_SCK_RATIO",
+        "clock_domain": "clk_i"
+      }
+    }
+  ]
+}

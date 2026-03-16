@@ -1,0 +1,67 @@
+// BFM: GPIO Pin Driver (template-generated)
+// Drives random patterns on GPIO input pins, respects output-enable.
+// Generates edge transitions to exercise interrupt logic.
+interface gpio_bfm #(
+  parameter WIDTH    = {{params.get('width', 32)}},
+  parameter INTERVAL = {{params.get('interval', 50)}}
+)(
+  input  logic             clk,
+  input  logic             rst,
+  output logic [WIDTH-1:0] gpio_in,   // drives DUT's gpio input port
+  input  logic [WIDTH-1:0] gpio_out,  // monitors DUT's gpio output port
+  input  logic [WIDTH-1:0] gpio_oe    // monitors DUT's output enable
+);
+
+  int transition_count = 0;
+  logic [WIDTH-1:0] drive_val;
+
+  initial begin
+    gpio_in = {WIDTH{1'b0}};
+    drive_val = {WIDTH{1'b0}};
+  end
+
+  // Drive gpio_in: only drive pins where OE=0 (pin is input to DUT).
+  // When OE=1 (pin is output from DUT), reflect gpio_out back as loopback.
+  always @(*) begin
+    for (int i = 0; i < WIDTH; i++) begin
+      if (gpio_oe[i])
+        gpio_in[i] = gpio_out[i];  // loopback: DUT drives this pin
+      else
+        gpio_in[i] = drive_val[i]; // BFM drives this pin
+    end
+  end
+
+  // Periodically change drive pattern to exercise input/interrupt paths
+  always @(posedge clk) begin
+    if (rst) begin
+      drive_val <= {WIDTH{1'b0}};
+      transition_count <= 0;
+    end else begin
+      automatic int cycle_count;
+      cycle_count = transition_count; // avoid latch
+      if (transition_count % INTERVAL == 0 && transition_count > 0) begin
+        // Cycle through different patterns
+        case ((transition_count / INTERVAL) % 8)
+          0: drive_val <= {WIDTH{1'b1}};            // all ones
+          1: drive_val <= {WIDTH{1'b0}};            // all zeros
+          2: drive_val <= 32'hAAAA_AAAA;            // alternating
+          3: drive_val <= 32'h5555_5555;            // alternating inverted
+          4: drive_val <= 32'h0000_00FF;            // byte patterns
+          5: drive_val <= 32'hFF00_FF00;            // word patterns
+          6: drive_val <= $urandom();                // random
+          7: drive_val <= ~drive_val;               // toggle all
+        endcase
+      end
+      transition_count <= transition_count + 1;
+    end
+  end
+
+  // ---- Final summary ----
+  final begin
+    $display("[BFM_GPIO] Summary: %0d clock cycles, pattern changes every %0d cycles",
+             transition_count, INTERVAL);
+    if (transition_count == 0)
+      $display("[BFM_GPIO] WARNING: No GPIO transitions observed");
+  end
+
+endinterface

@@ -1,0 +1,93 @@
+// Template-generated AXI4-Lite monitor — deterministic, no LLM needed
+class {{class_name}} extends uvm_monitor;
+  `uvm_component_utils({{class_name}})
+
+  uvm_analysis_port #({{module_name}}_seq_item) ap;
+  virtual {{module_name}}_if vif;
+
+  function new(string name = "{{class_name}}", uvm_component parent = null);
+    super.new(name, parent);
+  endfunction
+
+  function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    ap = new("ap", this);
+    if (!uvm_config_db#(virtual {{module_name}}_if)::get(this, "", "vif", vif))
+      `uvm_fatal(get_type_name(), "Failed to get vif from config_db")
+  endfunction
+
+  task run_phase(uvm_phase phase);
+    // Wait for reset deassert
+{% if reset.level == "high" %}
+    wait(vif.{{reset.name}} == 1'b0);
+{% else %}
+    wait(vif.{{reset.name}} == 1'b1);
+{% endif %}
+    repeat (10) @(posedge vif.{{clock.port}});
+
+    fork
+      monitor_writes();
+      monitor_reads();
+    join
+  endtask
+
+  // Monitor write transactions: sample on B channel handshake (write complete)
+  task monitor_writes();
+    {{module_name}}_seq_item txn;
+    logic [{{bus.addr_width-1}}:0] wr_addr;
+    logic [{{bus.data_width-1}}:0] wr_data;
+    logic [{{bus.data_width // 8 - 1}}:0] wr_strb;
+
+    forever begin
+      // Capture AW channel data
+      @(posedge vif.{{clock.port}});
+      if (vif.{{bus.awvalid}} && vif.{{bus.awready}}) begin
+        wr_addr = vif.{{bus.awaddr}};
+        // Wait for W handshake (may happen same cycle or later)
+        while (!(vif.{{bus.wvalid}} && vif.{{bus.wready}}))
+          @(posedge vif.{{clock.port}});
+        wr_data = vif.{{bus.wdata}};
+        wr_strb = vif.{{bus.wstrb}};
+        // Wait for B response
+        while (!(vif.{{bus.bvalid}} && vif.{{bus.bready}}))
+          @(posedge vif.{{clock.port}});
+        txn = {{module_name}}_seq_item::type_id::create("txn");
+        txn.{{bus.awaddr}} = wr_addr;
+        txn.{{bus.data}} = wr_data;
+        txn.{{bus.wstrb}} = wr_strb;
+        txn.{{bus.we}} = 1'b1;
+        txn.{{bus.read_data}} = '0;
+{% for sig in extra_monitor_signals %}
+        txn.{{sig.name}} = vif.{{sig.name}};
+{% endfor %}
+        ap.write(txn);
+      end
+    end
+  endtask
+
+  // Monitor read transactions: sample on R channel handshake (read complete)
+  task monitor_reads();
+    {{module_name}}_seq_item txn;
+    logic [{{bus.addr_width-1}}:0] rd_addr;
+
+    forever begin
+      @(posedge vif.{{clock.port}});
+      if (vif.{{bus.arvalid}} && vif.{{bus.arready}}) begin
+        rd_addr = vif.{{bus.araddr}};
+        // Wait for R response
+        while (!(vif.{{bus.rvalid}} && vif.{{bus.rready}}))
+          @(posedge vif.{{clock.port}});
+        txn = {{module_name}}_seq_item::type_id::create("txn");
+        txn.{{bus.araddr}} = rd_addr;
+        txn.{{bus.data}} = '0;
+        txn.{{bus.we}} = 1'b0;
+        txn.{{bus.read_data}} = vif.{{bus.rdata}};
+{% for sig in extra_monitor_signals %}
+        txn.{{sig.name}} = vif.{{sig.name}};
+{% endfor %}
+        ap.write(txn);
+      end
+    end
+  endtask
+
+endclass

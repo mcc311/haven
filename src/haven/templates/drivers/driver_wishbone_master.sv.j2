@@ -1,0 +1,104 @@
+// Template-generated Wishbone master driver — deterministic, no LLM needed
+class {{class_name}} extends uvm_driver #({{module_name}}_seq_item);
+  `uvm_component_utils({{class_name}})
+
+  virtual {{module_name}}_if vif;
+
+  function new(string name = "{{class_name}}", uvm_component parent = null);
+    super.new(name, parent);
+  endfunction
+
+  function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    if (!uvm_config_db#(virtual {{module_name}}_if)::get(this, "", "vif", vif))
+      `uvm_fatal(get_type_name(), "Failed to get vif from config_db")
+  endfunction
+
+  task run_phase(uvm_phase phase);
+    {{module_name}}_seq_item item;
+
+    // Drive idle state immediately to avoid X on bus signals
+    vif.{{bus.cyc}} <= 1'b0;
+    vif.{{bus.stb}} <= 1'b0;
+    vif.{{bus.we}}  <= 1'b0;
+    vif.{{bus.addr}} <= '0;
+    vif.{{bus.data}} <= '0;
+
+    // Wait for reset deassert
+{% if reset.level == "high" %}
+    wait(vif.{{reset.name}} == 1'b0);
+{% else %}
+    wait(vif.{{reset.name}} == 1'b1);
+{% endif %}
+    // Allow DUT internal state (e.g., ACK synchronizers) to settle after reset
+    repeat (10) @(posedge vif.{{clock.port}});
+
+    forever begin
+      seq_item_port.get_next_item(item);
+      drive_item(item);
+      seq_item_port.item_done();
+    end
+  endtask
+
+  task drive_item({{module_name}}_seq_item item);
+    if (item.{{bus.we}})
+      wb_write(item.{{bus.addr}}, item.{{bus.data}});
+    else begin
+      logic [{{bus.data_width-1}}:0] rdata;
+      wb_read(item.{{bus.addr}}, rdata);
+      item.{{bus.read_data}} = rdata;
+    end
+  endtask
+
+  task wb_write(input logic [{{bus.addr_width-1}}:0] addr,
+                input logic [{{bus.data_width-1}}:0] data);
+    int ack_wait;
+    @(posedge vif.{{clock.port}});
+    vif.{{bus.cyc}} <= 1'b1;
+    vif.{{bus.stb}} <= 1'b1;
+    vif.{{bus.we}}  <= 1'b1;
+    vif.{{bus.addr}} <= addr;
+    vif.{{bus.data}} <= data;
+{% if bus.sel %}
+    vif.{{bus.sel}} <= {{'{'}}{{bus.data_width // 8}}{1'b1}{{'}'}};
+{% endif %}
+    ack_wait = 0;
+    do begin
+      @(posedge vif.{{clock.port}});
+      ack_wait++;
+      if (ack_wait >= 100) begin
+        `uvm_error(get_type_name(), $sformatf("WB write ACK timeout at addr 0x%0h", addr))
+        break;
+      end
+    end while (vif.{{bus.ack}} !== 1'b1);
+    vif.{{bus.cyc}} <= 1'b0;
+    vif.{{bus.stb}} <= 1'b0;
+    vif.{{bus.we}}  <= 1'b0;
+  endtask
+
+  task wb_read(input logic [{{bus.addr_width-1}}:0] addr,
+               output logic [{{bus.data_width-1}}:0] data);
+    int ack_wait;
+    @(posedge vif.{{clock.port}});
+    vif.{{bus.cyc}} <= 1'b1;
+    vif.{{bus.stb}} <= 1'b1;
+    vif.{{bus.we}}  <= 1'b0;
+    vif.{{bus.addr}} <= addr;
+{% if bus.sel %}
+    vif.{{bus.sel}} <= {{'{'}}{{bus.data_width // 8}}{1'b1}{{'}'}};
+{% endif %}
+    ack_wait = 0;
+    do begin
+      @(posedge vif.{{clock.port}});
+      ack_wait++;
+      if (ack_wait >= 100) begin
+        `uvm_error(get_type_name(), $sformatf("WB read ACK timeout at addr 0x%0h", addr))
+        break;
+      end
+    end while (vif.{{bus.ack}} !== 1'b1);
+    data = vif.{{bus.read_data}};
+    vif.{{bus.cyc}} <= 1'b0;
+    vif.{{bus.stb}} <= 1'b0;
+  endtask
+
+endclass

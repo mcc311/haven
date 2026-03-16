@@ -1,0 +1,46 @@
+// Template-generated per-agent monitor — samples agent signals from interface
+class {{class_name}} extends uvm_monitor;
+  `uvm_component_utils({{class_name}})
+
+  uvm_analysis_port #({{module_name}}_seq_item) ap;
+  virtual {{module_name}}_if vif;
+
+  function new(string name = "{{class_name}}", uvm_component parent = null);
+    super.new(name, parent);
+  endfunction
+
+  function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    ap = new("ap", this);
+    if (!uvm_config_db#(virtual {{module_name}}_if)::get(this, "", "vif", vif))
+      `uvm_fatal(get_type_name(), "Failed to get vif from config_db")
+  endfunction
+
+  task run_phase(uvm_phase phase);
+    {{module_name}}_seq_item txn;
+
+    // Wait for reset deassert
+{% if reset.level == "high" %}
+    wait(vif.{{reset.name}} == 1'b0);
+{% else %}
+    wait(vif.{{reset.name}} == 1'b1);
+{% endif %}
+    repeat (10) @(posedge vif.{{clock.port}});
+
+    forever begin
+      @(posedge vif.{{clock.port}});
+{% if handshake_condition %}
+      if ({{handshake_condition}}) begin
+{% endif %}
+        txn = {{module_name}}_seq_item::type_id::create("txn");
+{% for sig in agent_signals %}
+        txn.{{sig}} = vif.{{sig}};
+{% endfor %}
+        ap.write(txn);
+{% if handshake_condition %}
+      end
+{% endif %}
+    end
+  endtask
+
+endclass

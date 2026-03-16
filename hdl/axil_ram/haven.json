@@ -1,0 +1,22 @@
+{
+  "reset": {
+    "name": "rst",
+    "level": "high"
+  },
+  "clock": {
+    "port": "clk"
+  },
+  "ref_model": {
+    "type": "dpi_c",
+    "c_file": "/mnt/nas/homes/@LH-NAS.LOCAL/61/mcc-1000001/haven/hdl/axil_ram/ref/axil_ram_ref.c",
+    "dpi_imports": [
+      "import \"DPI-C\" function void axil_ram_ref_write(input int addr, input int data, input int wstrb);",
+      "import \"DPI-C\" function int  axil_ram_ref_read(input int addr);",
+      "import \"DPI-C\" function void axil_ram_ref_reset();"
+    ],
+    "dpi_call": "if (txn.s_axil_we) begin axil_ram_ref_write(txn.s_axil_awaddr, txn.s_axil_wdata, txn.s_axil_wstrb); txn.exp_s_axil_rdata = txn.s_axil_rdata; end else begin txn.exp_s_axil_rdata = axil_ram_ref_read(txn.s_axil_araddr); end"
+  },
+  "static_signals": null,
+  "extra_resets": null,
+  "bfm_configs": null
+}

@@ -1,0 +1,28 @@
+{
+  "ref_model": {
+    "type": "dpi_c",
+    "c_file": "/mnt/nas/homes/@LH-NAS.LOCAL/61/mcc-1000001/haven/hdl/ue_uart/ref/uart_lite_ref.c",
+    "dpi_imports": [
+      "import \"DPI-C\" function void uart_lite_ref_write(input int addr, input int data);",
+      "import \"DPI-C\" function int  uart_lite_ref_read(input int addr);",
+      "import \"DPI-C\" function void uart_lite_ref_reset();"
+    ],
+    "dpi_call": "if (txn.cfg_we) begin uart_lite_ref_write(txn.cfg_awaddr_i, txn.cfg_wdata_i); txn.exp_cfg_rdata_o = txn.cfg_rdata_o; end else begin if ((txn.cfg_araddr_i & 8'hFF) == 8'h00 || (txn.cfg_araddr_i & 8'hFF) == 8'h08) txn.exp_cfg_rdata_o = txn.cfg_rdata_o; else txn.exp_cfg_rdata_o = uart_lite_ref_read(txn.cfg_araddr_i); end"
+  },
+  "static_signals": null,
+  "extra_resets": null,
+  "bfm_configs": [
+    {
+      "protocol": "uart_serial",
+      "signals": {
+        "tx": "tx_o",
+        "rx": "rx_i"
+      },
+      "params": {
+        "clk_freq": 1843200,
+        "baudrate": 115200,
+        "tx_count": 64
+      }
+    }
+  ]
+}

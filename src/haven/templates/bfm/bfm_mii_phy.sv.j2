@@ -1,0 +1,180 @@
+// BFM: MII PHY Model (template-generated)
+// Loopback PHY: captures TX data and echoes back on RX.
+// Provides rx_clk and tx_clk at 25 MHz (MII) or 2.5 MHz (10Mbps).
+interface mii_phy_bfm #(
+  parameter CLK_DIV = {{params.get('clk_div', 2)}}  // clk/CLK_DIV = MII clock
+)(
+  input  logic       clk,
+  input  logic       rst,
+  // TX from DUT
+  input  logic [3:0] txd,
+  input  logic       tx_en,
+  input  logic       tx_er,
+  // RX to DUT
+  output logic [3:0] rxd,
+  output logic       rx_dv,
+  output logic       rx_er,
+  output logic       rx_clk,
+  output logic       tx_clk,
+  // MDIO (directly tie off if unused)
+  output logic       col,
+  output logic       crs
+);
+
+  // Clock divider for MII clocks
+  logic [$clog2(CLK_DIV+1)-1:0] div_cnt;
+  logic mii_clk;
+
+  initial begin
+    div_cnt = '0;
+    mii_clk = 1'b0;
+    rxd = 4'b0;
+    rx_dv = 1'b0;
+    rx_er = 1'b0;
+    col = 1'b0;
+    crs = 1'b0;
+  end
+
+  always @(posedge clk) begin
+    if (rst) begin
+      div_cnt <= '0;
+      mii_clk <= 1'b0;
+    end else begin
+      if (div_cnt >= CLK_DIV - 1) begin
+        div_cnt <= '0;
+        mii_clk <= ~mii_clk;
+      end else begin
+        div_cnt <= div_cnt + 1;
+      end
+    end
+  end
+
+  assign rx_clk = mii_clk;
+  assign tx_clk = mii_clk;
+
+  // Loopback FIFO: TX → RX with 1 MII-clock delay
+  logic [3:0] lb_data;
+  logic       lb_valid;
+  logic       lb_error;
+
+  always @(posedge mii_clk) begin
+    if (rst) begin
+      lb_data  <= 4'b0;
+      lb_valid <= 1'b0;
+      lb_error <= 1'b0;
+      rxd      <= 4'b0;
+      rx_dv    <= 1'b0;
+      rx_er    <= 1'b0;
+    end else begin
+      // Stage 1: capture TX
+      lb_data  <= txd;
+      lb_valid <= tx_en;
+      lb_error <= tx_er;
+      // Stage 2: drive RX
+      rxd   <= lb_data;
+      rx_dv <= lb_valid;
+      rx_er <= lb_error;
+    end
+  end
+
+  // Carrier sense follows tx_en (loopback)
+  always @(posedge mii_clk) begin
+    if (rst) begin
+      crs <= 1'b0;
+      col <= 1'b0;
+    end else begin
+      crs <= tx_en | rx_dv;
+      col <= tx_en & rx_dv;  // collision in loopback
+    end
+  end
+
+  // === Callable tasks (invoked by bfm_action DSL steps) ===
+
+  // CRC32 for Ethernet frames
+  function automatic logic [31:0] crc32(input logic [7:0] data[], input int len);
+    logic [31:0] crc;
+    crc = 32'hFFFF_FFFF;
+    for (int i = 0; i < len; i++) begin
+      crc = crc ^ {24'b0, data[i]};
+      for (int b = 0; b < 8; b++) begin
+        if (crc[0])
+          crc = (crc >> 1) ^ 32'hEDB88320;
+        else
+          crc = crc >> 1;
+      end
+    end
+    return ~crc;
+  endfunction
+
+  // send_frame: Sends a complete Ethernet frame on the RX path to the DUT.
+  // Drives preamble + SFD + header + random payload + CRC32 via rxd/rx_dv.
+  task automatic send_frame(
+    input logic [47:0] dst_mac,
+    input logic [15:0] eth_type,
+    input int unsigned payload_len
+  );
+    logic [7:0] frame[];
+    int flen;
+    logic [31:0] fcs;
+    int clamped_len;
+
+    // Clamp payload length
+    clamped_len = (payload_len < 46) ? 46 : (payload_len > 1500) ? 1500 : payload_len;
+    flen = 6 + 6 + 2 + clamped_len;  // dst + src + ethtype + payload
+    frame = new[flen];
+
+    // Destination MAC
+    for (int i = 0; i < 6; i++) frame[i] = dst_mac[(5-i)*8 +: 8];
+    // Source MAC (fixed test MAC)
+    frame[6]  = 8'h00; frame[7]  = 8'hDE; frame[8]  = 8'hAD;
+    frame[9]  = 8'hBE; frame[10] = 8'hEF; frame[11] = 8'h01;
+    // EtherType
+    frame[12] = eth_type[15:8];
+    frame[13] = eth_type[7:0];
+    // Random payload
+    for (int i = 14; i < flen; i++) frame[i] = $urandom_range(0, 255);
+
+    // Compute CRC32
+    fcs = crc32(frame, flen);
+
+    // Wait for mii_clk rising edge
+    @(posedge mii_clk);
+
+    // Preamble (7 bytes = 14 nibbles of 4'h5) + SFD (4'h5, 4'hD)
+    repeat (15) begin
+      @(posedge mii_clk);
+      rxd  <= 4'h5;
+      rx_dv <= 1'b1;
+    end
+    @(posedge mii_clk);
+    rxd  <= 4'hD;  // SFD high nibble
+    rx_dv <= 1'b1;
+
+    // Frame data (LSB nibble first per byte)
+    for (int i = 0; i < flen; i++) begin
+      @(posedge mii_clk);
+      rxd  <= frame[i][3:0];
+      rx_dv <= 1'b1;
+      @(posedge mii_clk);
+      rxd  <= frame[i][7:4];
+      rx_dv <= 1'b1;
+    end
+
+    // FCS (4 bytes, LSB nibble first)
+    for (int i = 0; i < 4; i++) begin
+      @(posedge mii_clk);
+      rxd  <= fcs[i*8 +: 4];
+      rx_dv <= 1'b1;
+      @(posedge mii_clk);
+      rxd  <= fcs[i*8+4 +: 4];
+      rx_dv <= 1'b1;
+    end
+
+    // IFG (inter-frame gap: 12 bytes = 24 nibble times)
+    @(posedge mii_clk);
+    rxd  <= 4'h0;
+    rx_dv <= 1'b0;
+    repeat (23) @(posedge mii_clk);
+  endtask
+
+endinterface

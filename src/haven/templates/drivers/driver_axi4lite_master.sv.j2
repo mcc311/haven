@@ -1,0 +1,159 @@
+// Template-generated AXI4-Lite master driver — deterministic, no LLM needed
+class {{class_name}} extends uvm_driver #({{module_name}}_seq_item);
+  `uvm_component_utils({{class_name}})
+
+  virtual {{module_name}}_if vif;
+
+  function new(string name = "{{class_name}}", uvm_component parent = null);
+    super.new(name, parent);
+  endfunction
+
+  function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    if (!uvm_config_db#(virtual {{module_name}}_if)::get(this, "", "vif", vif))
+      `uvm_fatal(get_type_name(), "Failed to get vif from config_db")
+  endfunction
+
+  task run_phase(uvm_phase phase);
+    {{module_name}}_seq_item item;
+
+    // Drive idle state immediately to avoid X on bus signals
+    vif.{{bus.awvalid}} <= 1'b0;
+    vif.{{bus.wvalid}}  <= 1'b0;
+    vif.{{bus.bready}}  <= 1'b0;
+    vif.{{bus.arvalid}} <= 1'b0;
+    vif.{{bus.rready}}  <= 1'b0;
+    vif.{{bus.awaddr}}  <= '0;
+    vif.{{bus.wdata}}   <= '0;
+    vif.{{bus.wstrb}}   <= '0;
+    vif.{{bus.araddr}}  <= '0;
+{% if bus.awprot %}
+    vif.{{bus.awprot}}  <= 3'b000;
+{% endif %}
+{% if bus.arprot %}
+    vif.{{bus.arprot}}  <= 3'b000;
+{% endif %}
+
+    // Wait for reset deassert
+{% if reset.level == "high" %}
+    wait(vif.{{reset.name}} == 1'b0);
+{% else %}
+    wait(vif.{{reset.name}} == 1'b1);
+{% endif %}
+    repeat (10) @(posedge vif.{{clock.port}});
+
+    forever begin
+      seq_item_port.get_next_item(item);
+      drive_item(item);
+      seq_item_port.item_done();
+    end
+  endtask
+
+  task drive_item({{module_name}}_seq_item item);
+    if (item.{{bus.we}})
+      axi_write(item.{{bus.awaddr}}, item.{{bus.data}}, item.{{bus.wstrb}});
+    else begin
+      logic [{{bus.data_width-1}}:0] rdata;
+      axi_read(item.{{bus.araddr}}, rdata);
+      item.{{bus.read_data}} = rdata;
+    end
+  endtask
+
+  task axi_write(input logic [{{bus.addr_width-1}}:0] addr,
+                 input logic [{{bus.data_width-1}}:0] data,
+                 input logic [{{bus.data_width // 8 - 1}}:0] wstrb);
+    int timeout_cnt;
+
+    // Phase 1: Drive AW and W channels simultaneously
+    @(posedge vif.{{clock.port}});
+    vif.{{bus.awaddr}}  <= addr;
+    vif.{{bus.awvalid}} <= 1'b1;
+{% if bus.awprot %}
+    vif.{{bus.awprot}}  <= 3'b000;
+{% endif %}
+    vif.{{bus.wdata}}   <= data;
+    vif.{{bus.wstrb}}   <= wstrb;
+    vif.{{bus.wvalid}}  <= 1'b1;
+    vif.{{bus.bready}}  <= 1'b1;
+
+    // Wait for AW handshake
+    timeout_cnt = 0;
+    fork
+      begin : aw_handshake
+        do begin
+          @(posedge vif.{{clock.port}});
+          timeout_cnt++;
+          if (timeout_cnt >= 200) begin
+            `uvm_error(get_type_name(), $sformatf("AXI write AW timeout at addr 0x%0h", addr))
+            break;
+          end
+        end while (vif.{{bus.awready}} !== 1'b1);
+        vif.{{bus.awvalid}} <= 1'b0;
+      end
+      begin : w_handshake
+        int w_timeout = 0;
+        do begin
+          @(posedge vif.{{clock.port}});
+          w_timeout++;
+          if (w_timeout >= 200) begin
+            `uvm_error(get_type_name(), $sformatf("AXI write W timeout at addr 0x%0h", addr))
+            break;
+          end
+        end while (vif.{{bus.wready}} !== 1'b1);
+        vif.{{bus.wvalid}} <= 1'b0;
+      end
+    join
+
+    // Phase 2: Wait for B response
+    timeout_cnt = 0;
+    do begin
+      @(posedge vif.{{clock.port}});
+      timeout_cnt++;
+      if (timeout_cnt >= 200) begin
+        `uvm_error(get_type_name(), $sformatf("AXI write B response timeout at addr 0x%0h", addr))
+        break;
+      end
+    end while (vif.{{bus.bvalid}} !== 1'b1);
+    vif.{{bus.bready}} <= 1'b0;
+  endtask
+
+  task axi_read(input logic [{{bus.addr_width-1}}:0] addr,
+                output logic [{{bus.data_width-1}}:0] data);
+    int timeout_cnt;
+
+    // Phase 1: Drive AR channel
+    @(posedge vif.{{clock.port}});
+    vif.{{bus.araddr}}  <= addr;
+    vif.{{bus.arvalid}} <= 1'b1;
+{% if bus.arprot %}
+    vif.{{bus.arprot}}  <= 3'b000;
+{% endif %}
+    vif.{{bus.rready}}  <= 1'b1;
+
+    // Wait for AR handshake
+    timeout_cnt = 0;
+    do begin
+      @(posedge vif.{{clock.port}});
+      timeout_cnt++;
+      if (timeout_cnt >= 200) begin
+        `uvm_error(get_type_name(), $sformatf("AXI read AR timeout at addr 0x%0h", addr))
+        break;
+      end
+    end while (vif.{{bus.arready}} !== 1'b1);
+    vif.{{bus.arvalid}} <= 1'b0;
+
+    // Phase 2: Wait for R response
+    timeout_cnt = 0;
+    do begin
+      @(posedge vif.{{clock.port}});
+      timeout_cnt++;
+      if (timeout_cnt >= 200) begin
+        `uvm_error(get_type_name(), $sformatf("AXI read R response timeout at addr 0x%0h", addr))
+        break;
+      end
+    end while (vif.{{bus.rvalid}} !== 1'b1);
+    data = vif.{{bus.rdata}};
+    vif.{{bus.rready}} <= 1'b0;
+  endtask
+
+endclass

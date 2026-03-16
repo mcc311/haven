@@ -1,0 +1,183 @@
+{
+  "module_name": "can_top",
+  "sequences": [
+    {
+      "name": "can_top_init_seq",
+      "description": "Initialize CAN controller: enter reset mode, set clock divider, set bus timing, set acceptance filter, exit reset mode",
+      "function_point": "FP_INIT",
+      "params": [
+        {
+          "name": "bus_timing0",
+          "type": "int",
+          "range": {"low": 0, "high": 255},
+          "default": 67
+        },
+        {
+          "name": "bus_timing1",
+          "type": "int",
+          "range": {"low": 0, "high": 255},
+          "default": 52
+        }
+      ],
+      "locals": [],
+      "steps": [
+        {
+          "type": "register_write",
+          "name": "enter_reset_mode",
+          "addr": "8'h00",
+          "value": "8'h01"
+        },
+        {
+          "type": "register_write",
+          "name": "set_clock_divider",
+          "addr": "8'h1F",
+          "value": "8'hC8"
+        },
+        {
+          "type": "register_write",
+          "name": "set_bus_timing_0",
+          "addr": "8'h06",
+          "value": "bus_timing0[7:0]"
+        },
+        {
+          "type": "register_write",
+          "name": "set_bus_timing_1",
+          "addr": "8'h07",
+          "value": "bus_timing1[7:0]"
+        },
+        {
+          "type": "register_write",
+          "name": "set_acceptance_code",
+          "addr": "8'h10",
+          "value": "8'h00"
+        },
+        {
+          "type": "register_write",
+          "name": "set_acceptance_mask",
+          "addr": "8'h14",
+          "value": "8'hFF"
+        },
+        {
+          "type": "register_write",
+          "name": "exit_reset_mode_enable_self_test",
+          "addr": "8'h00",
+          "value": "8'h04"
+        },
+        {
+          "type": "delay",
+          "name": "wait_after_init",
+          "cycles": 10
+        }
+      ]
+    },
+    {
+      "name": "can_top_self_test_tx_rx_seq",
+      "description": "Self-test: write TX frame, trigger self-reception request, poll for TX complete, then read RX buffer",
+      "function_point": "FP_SELF_TEST",
+      "params": [
+        {
+          "name": "id_value",
+          "type": "int",
+          "range": {"low": 0, "high": 2047},
+          "default": 100
+        },
+        {
+          "name": "dlc",
+          "type": "int",
+          "range": {"low": 0, "high": 8},
+          "default": 4
+        }
+      ],
+      "locals": [
+        {"name": "status_reg", "type": "logic", "width": 8},
+        {"name": "rx_data", "type": "logic", "width": 8}
+      ],
+      "steps": [
+        {
+          "type": "register_write",
+          "name": "write_tx_frame_info",
+          "addr": "8'h10",
+          "value": "{dlc[3:0], 4'b0000}"
+        },
+        {
+          "type": "register_write",
+          "name": "write_tx_id_high",
+          "addr": "8'h11",
+          "value": "id_value[10:3]"
+        },
+        {
+          "type": "register_write",
+          "name": "write_tx_id_low",
+          "addr": "8'h12",
+          "value": "{id_value[2:0], 5'b00000}"
+        },
+        {
+          "type": "register_write",
+          "name": "write_tx_data_0",
+          "addr": "8'h13",
+          "value": "8'hAB"
+        },
+        {
+          "type": "register_write",
+          "name": "write_tx_data_1",
+          "addr": "8'h14",
+          "value": "8'hCD"
+        },
+        {
+          "type": "register_write",
+          "name": "write_tx_data_2",
+          "addr": "8'h15",
+          "value": "8'hEF"
+        },
+        {
+          "type": "register_write",
+          "name": "write_tx_data_3",
+          "addr": "8'h16",
+          "value": "8'h42"
+        },
+        {
+          "type": "register_write",
+          "name": "trigger_self_reception",
+          "addr": "8'h01",
+          "value": "8'h10"
+        },
+        {
+          "type": "poll",
+          "name": "poll_tx_complete",
+          "addr": "8'h02",
+          "store": "status_reg",
+          "condition": "status_reg[2] == 1'b1",
+          "timeout": 5000
+        },
+        {
+          "type": "register_read",
+          "name": "read_rx_data_0",
+          "addr": "8'h16",
+          "store": "rx_data"
+        }
+      ]
+    },
+    {
+      "name": "can_top_crv_seq",
+      "description": "Constrained random traffic: randomize all seq_item fields for coverage",
+      "function_point": null,
+      "params": [
+        {
+          "name": "num_txns",
+          "type": "int",
+          "range": {"low": 100, "high": 50000},
+          "default": 10000
+        }
+      ],
+      "locals": [],
+      "steps": [
+        {
+          "type": "randomize_send",
+          "name": "random_traffic",
+          "repeat": 10000,
+          "constraints": ["wb_we_i dist {1'b1 := 60, 1'b0 := 40}"]
+        }
+      ]
+    }
+  ]
+}

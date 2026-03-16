@@ -1,0 +1,150 @@
+// BFM: Behavioral SDRAM Model (template-generated)
+// Supports basic SDRAM operations: ACTIVATE, READ, WRITE, PRECHARGE, REFRESH.
+// Parameterized for common SDRAM configurations.
+interface sdram_model_bfm #(
+  parameter DATA_WIDTH = {{params.get('data_width', 16)}},
+  parameter ADDR_WIDTH = {{params.get('addr_width', 13)}},
+  parameter COL_WIDTH  = {{params.get('col_width', 9)}},
+  parameter BA_WIDTH   = {{params.get('ba_width', 2)}},
+  parameter CAS_LATENCY = {{params.get('cas_latency', 2)}},
+  parameter MEM_DEPTH  = {{params.get('mem_depth', 8192)}}  // per bank
+)(
+  input  logic                  clk,
+  input  logic                  rst,
+  input  logic                  cs_n,
+  input  logic                  ras_n,
+  input  logic                  cas_n,
+  input  logic                  we_n,
+  input  logic [BA_WIDTH-1:0]   ba,
+  input  logic [ADDR_WIDTH-1:0] addr,
+  inout  wire  [DATA_WIDTH-1:0] dq,
+  input  logic [DATA_WIDTH/8-1:0] dqm
+{% if signals.get('cke') %}
+  , input logic                 cke
+{% endif %}
+);
+
+  // Command decode
+  localparam CMD_NOP       = 4'b0111;
+  localparam CMD_ACTIVATE  = 4'b0011;
+  localparam CMD_READ      = 4'b0101;
+  localparam CMD_WRITE     = 4'b0100;
+  localparam CMD_PRECHARGE = 4'b0010;
+  localparam CMD_REFRESH   = 4'b0001;
+  localparam CMD_MRS       = 4'b0000;
+
+  wire [3:0] cmd = {cs_n, ras_n, cas_n, we_n};
+
+  // Memory arrays (per bank)
+  logic [DATA_WIDTH-1:0] mem [0:(1<<BA_WIDTH)*MEM_DEPTH-1];
+
+  // Active row per bank
+  logic [ADDR_WIDTH-1:0] active_row [0:(1<<BA_WIDTH)-1];
+  logic                  bank_active [0:(1<<BA_WIDTH)-1];
+
+  // CAS latency pipeline for reads
+  logic [DATA_WIDTH-1:0] rd_pipe [0:CAS_LATENCY];
+  logic                  rd_valid [0:CAS_LATENCY];
+  logic                  dq_oe;
+  logic [DATA_WIDTH-1:0] dq_out;
+
+  assign dq = dq_oe ? dq_out : {DATA_WIDTH{1'bz}};
+
+  initial begin
+    dq_oe = 1'b0;
+    dq_out = '0;
+    for (int i = 0; i < (1<<BA_WIDTH); i++) begin
+      active_row[i] = '0;
+      bank_active[i] = 1'b0;
+    end
+    for (int i = 0; i <= CAS_LATENCY; i++) begin
+      rd_pipe[i] = '0;
+      rd_valid[i] = 1'b0;
+    end
+    for (int i = 0; i < (1<<BA_WIDTH)*MEM_DEPTH; i++)
+      mem[i] = '0;
+  end
+
+  // Full address = {bank, row, column}
+  function automatic int get_mem_addr(
+    input logic [BA_WIDTH-1:0] b,
+    input logic [ADDR_WIDTH-1:0] row,
+    input logic [COL_WIDTH-1:0] col
+  );
+    return (b * MEM_DEPTH) + ((row[ADDR_WIDTH-1:0] * (1 << COL_WIDTH)) | col) % MEM_DEPTH;
+  endfunction
+
+  always @(posedge clk) begin
+    if (rst) begin
+      dq_oe <= 1'b0;
+      for (int i = 0; i < (1<<BA_WIDTH); i++)
+        bank_active[i] <= 1'b0;
+      for (int i = 0; i <= CAS_LATENCY; i++)
+        rd_valid[i] <= 1'b0;
+    end else begin
+      // Shift read pipeline
+      dq_oe <= rd_valid[CAS_LATENCY];
+      dq_out <= rd_pipe[CAS_LATENCY];
+      for (int i = CAS_LATENCY; i > 0; i--) begin
+        rd_pipe[i] <= rd_pipe[i-1];
+        rd_valid[i] <= rd_valid[i-1];
+      end
+      rd_pipe[0] <= '0;
+      rd_valid[0] <= 1'b0;
+
+      case (cmd)
+        CMD_ACTIVATE: begin
+          active_row[ba] <= addr;
+          bank_active[ba] <= 1'b1;
+        end
+
+        CMD_READ: begin
+          if (bank_active[ba]) begin
+            int ma;
+            ma = get_mem_addr(ba, active_row[ba], addr[COL_WIDTH-1:0]);
+            rd_pipe[0] <= mem[ma];
+            rd_valid[0] <= 1'b1;
+          end
+        end
+
+        CMD_WRITE: begin
+          if (bank_active[ba]) begin
+            int ma;
+            ma = get_mem_addr(ba, active_row[ba], addr[COL_WIDTH-1:0]);
+            // Apply DQM byte masking
+            for (int b = 0; b < DATA_WIDTH/8; b++) begin
+              if (!dqm[b])
+                mem[ma][b*8 +: 8] <= dq[b*8 +: 8];
+            end
+          end
+          dq_oe <= 1'b0;
+        end
+
+        CMD_PRECHARGE: begin
+          if (addr[10]) begin
+            // Precharge all banks
+            for (int i = 0; i < (1<<BA_WIDTH); i++)
+              bank_active[i] <= 1'b0;
+          end else begin
+            bank_active[ba] <= 1'b0;
+          end
+        end
+
+        CMD_REFRESH: begin
+          // Auto-refresh — no-op for behavioral model
+        end
+
+        CMD_MRS: begin
+          // Mode register set — no-op (CAS latency is parameterized)
+        end
+
+        default: begin
+          // NOP or deselected — clear drive after pipeline
+          if (!rd_valid[CAS_LATENCY])
+            dq_oe <= 1'b0;
+        end
+      endcase
+    end
+  end
+
+endinterface

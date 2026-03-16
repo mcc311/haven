@@ -1,0 +1,15 @@
+{
+  "ref_model": {
+    "type": "dpi_c",
+    "c_file": "/mnt/nas/homes/@LH-NAS.LOCAL/61/mcc-1000001/haven/hdl/sha3/ref/sha3_ref.c",
+    "dpi_imports": [
+      "import \"DPI-C\" function void sha3_ref_init();",
+      "import \"DPI-C\" function void sha3_ref_absorb(input int word, input int is_last, input int byte_num);",
+      "import \"DPI-C\" function void sha3_ref_get_hash(output bit [511:0] hash);"
+    ],
+    "dpi_call": "sha3_ref_get_hash(txn.exp_out);"
+  },
+  "static_signals": null,
+  "extra_resets": null,
+  "bfm_configs": null
+}

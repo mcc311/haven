@@ -1,0 +1,60 @@
+// Template-generated direct driver — deterministic, no LLM needed
+class {{class_name}} extends uvm_driver #({{module_name}}_seq_item);
+  `uvm_component_utils({{class_name}})
+
+  virtual {{module_name}}_if vif;
+
+  function new(string name = "{{class_name}}", uvm_component parent = null);
+    super.new(name, parent);
+  endfunction
+
+  function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    if (!uvm_config_db#(virtual {{module_name}}_if)::get(this, "", "vif", vif))
+      `uvm_fatal(get_type_name(), "Failed to get vif from config_db")
+  endfunction
+
+  task run_phase(uvm_phase phase);
+    {{module_name}}_seq_item item;
+
+    // Wait for reset deassert
+{% if reset.level == "high" %}
+    wait(vif.{{reset.name}} == 1'b0);
+{% else %}
+    wait(vif.{{reset.name}} == 1'b1);
+{% endif %}
+    @(posedge vif.{{clock.port}});
+
+    forever begin
+      seq_item_port.get_next_item(item);
+      drive_item(item);
+      seq_item_port.item_done();
+    end
+  endtask
+
+  task drive_item({{module_name}}_seq_item item);
+    @(posedge vif.{{clock.port}});
+{% for sig in drive_signals %}
+    vif.{{sig.name}} <= item.{{sig.name}};
+{% endfor %}
+{% if handshake %}
+    // Wait for handshake completion (4-state compare, bounded to avoid PH_TIMEOUT)
+    begin
+      int _hs_cnt = 0;
+{% if handshake.type == "ready" %}
+      while (vif.{{handshake.ready}} !== 1'b1 && _hs_cnt < 500) begin
+{% elif handshake.type == "done" %}
+      while (vif.{{handshake.done}} !== 1'b1 && _hs_cnt < 500) begin
+{% elif handshake.type == "valid_ready" %}
+      while (vif.{{handshake.ready}} !== 1'b1 && _hs_cnt < 500) begin
+{% elif handshake.type == "busy" %}
+      while (vif.{{handshake.busy}} !== 1'b0 && _hs_cnt < 500) begin
+{% endif %}
+        @(posedge vif.{{clock.port}});
+        _hs_cnt++;
+      end
+    end
+{% endif %}
+  endtask
+
+endclass

@@ -1,0 +1,46 @@
+// Template-generated
+{% if agent_name is defined and agent_name %}
+{%   set prefix = module_name ~ "_" ~ agent_name ~ "__" %}
+{%   set has_driver = (agent_mode != "passive") %}
+{%   set is_reactive = (agent_mode == "reactive") %}
+{% else %}
+{%   set prefix = module_name ~ "_" %}
+{%   set has_driver = true %}
+{%   set is_reactive = false %}
+{% endif %}
+class {{prefix}}agent extends uvm_agent;
+  `uvm_component_utils({{prefix}}agent)
+
+{% if has_driver %}
+  {{prefix}}driver    m_driver;
+{% if not is_reactive %}
+  {{prefix}}sequencer m_sequencer;
+{% endif %}
+{% endif %}
+  {{prefix}}monitor   m_monitor;
+
+  function new(string name = "{{prefix}}agent", uvm_component parent = null);
+    super.new(name, parent);
+  endfunction
+
+  function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+{% if has_driver %}
+    if (get_is_active() == UVM_ACTIVE) begin
+      m_driver    = {{prefix}}driver::type_id::create("m_driver", this);
+{% if not is_reactive %}
+      m_sequencer = {{prefix}}sequencer::type_id::create("m_sequencer", this);
+{% endif %}
+    end
+{% endif %}
+    m_monitor = {{prefix}}monitor::type_id::create("m_monitor", this);
+  endfunction
+
+  function void connect_phase(uvm_phase phase);
+    super.connect_phase(phase);
+{% if has_driver and not is_reactive %}
+    if (get_is_active() == UVM_ACTIVE)
+      m_driver.seq_item_port.connect(m_sequencer.seq_item_export);
+{% endif %}
+  endfunction
+endclass

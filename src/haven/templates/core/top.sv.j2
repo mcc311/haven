@@ -1,0 +1,156 @@
+// Template-generated
+module {{module_name}}_top;
+  import uvm_pkg::*;
+  import {{module_name}}_pkg::*;
+  `include "uvm_macros.svh"
+
+  // Clock and reset
+  logic clk;
+{% if extra_clock_ports %}
+  logic clk2;
+{% endif %}
+  logic {{reset.name}};
+
+  initial begin
+    clk = 0;
+    forever #5 clk = ~clk;
+  end
+{% if extra_clock_ports %}
+
+  // Secondary clock for extra clock ports (different frequency avoids
+  // degenerate same-phase behaviour in cross-domain synchronizers)
+  initial begin
+    clk2 = 0;
+    forever #3 clk2 = ~clk2;
+  end
+{% endif %}
+
+
+  initial begin
+{% if reset.level == "low" %}
+    {{reset.name}} = 1'b0;
+    #100;
+    {{reset.name}} = 1'b1;
+{% else %}
+    {{reset.name}} = 1'b1;
+    #100;
+    {{reset.name}} = 1'b0;
+{% endif %}
+  end
+
+  // Interface
+  {{module_name}}_if vif(clk, {{reset.name}});
+
+{% for er in extra_resets or [] %}
+  // Secondary reset: {{er.signal}} (active-{{er.level}})
+  initial begin
+{% if er.level == "low" %}
+    vif.{{er.signal}} = 1'b0;
+    #{{er.delay_ns|default(150)}};
+    vif.{{er.signal}} = 1'b1;
+{% else %}
+    vif.{{er.signal}} = 1'b1;
+    #{{er.delay_ns|default(150)}};
+    vif.{{er.signal}} = 1'b0;
+{% endif %}
+  end
+{% endfor %}
+{% if static_signals %}
+  // Static configuration (from haven.json)
+  initial begin
+{% for sig_name, sig_value in static_signals.items() %}
+    vif.{{sig_name}} = {{sig_value}};
+{% endfor %}
+  end
+{% endif %}
+
+{% for lb in loopback_connections %}
+  // Loopback: {{lb.from_signal}} → {{lb.to_signal}}
+  assign vif.{{lb.to_signal}} = vif.{{lb.from_signal}};
+{% endfor %}
+
+  // DUT
+  {{module_name}} u_dut (
+    .{{clock.port}}(clk),
+    .{{reset.name}}({{reset.name}}),
+{% for sig in dut_inputs %}
+{% if sig.name in extra_clock_ports %}
+    .{{sig.name}}(clk2),
+{% elif sig.name in loopback_targets %}
+    .{{sig.name}}(vif.{{sig.name}}),
+{% elif sig.low_bit is defined and sig.low_bit > 0 %}
+    .{{sig.name}}(vif.{{sig.name}}[{{sig.high_bit}}:{{sig.low_bit}}]),
+{% else %}
+    .{{sig.name}}(vif.{{sig.name}}),
+{% endif %}
+{% endfor %}
+{% for sig in io.outputs %}
+{% if sig.low_bit is defined and sig.low_bit > 0 %}
+    .{{sig.name}}(vif.{{sig.name}}[{{sig.high_bit}}:{{sig.low_bit}}]){% if not loop.last or io.inouts|default([]) %},{% endif %}
+{% else %}
+    .{{sig.name}}(vif.{{sig.name}}){% if not loop.last or io.inouts|default([]) %},{% endif %}
+{% endif %}
+
+{% endfor %}
+{% for sig in io.inouts|default([]) %}
+{% if sig.low_bit is defined and sig.low_bit > 0 %}
+    .{{sig.name}}(vif.{{sig.name}}[{{sig.high_bit}}:{{sig.low_bit}}]){% if not loop.last %},{% endif %}
+{% else %}
+    .{{sig.name}}(vif.{{sig.name}}){% if not loop.last %},{% endif %}
+{% endif %}
+
+{% endfor %}
+  );
+
+{% for bfm in bfm_configs or [] %}
+  // BFM: {{bfm.protocol}}
+  {{bfm.protocol}}_bfm u_{{bfm.protocol}}_bfm (
+{% if bfm.params.get('clock_domain') == 'secondary' and extra_clock_ports %}
+    .clk(clk2),
+{% else %}
+    .clk(clk),
+{% endif %}
+    .rst({{reset.name}}),
+{% for logical, actual in bfm.signals.items() %}
+    .{{logical}}(vif.{{actual}}){% if not loop.last or bfm.params.get('port_defaults') %},{% endif %}
+
+{% endfor %}
+{% for logical, default_val in bfm.params.get('port_defaults', {}).items() %}
+    .{{logical}}({{default_val}}){% if not loop.last %},{% endif %}
+
+{% endfor %}
+  );
+{% endfor %}
+
+{% if ref_model.type == "golden_rtl" %}
+  // Golden RTL reference model (same inputs, separate output wires)
+{% for sig in ref_model.output_signals %}
+  wire {% if sig.width is defined and sig.width > 1 %}[{{sig.width-1}}:0] {% endif %}golden_{{sig.name if sig is mapping else sig}};
+{% endfor %}
+
+  {{ref_model.module_name}} u_golden (
+    .{{clock.port}}(clk),
+    .{{reset.name}}({{reset.name}}),
+{% for sig in dut_inputs %}
+{% if sig.name in extra_clock_ports %}
+    .{{sig.name}}(clk2),
+{% else %}
+    .{{sig.name}}(vif.{{sig.name}}),
+{% endif %}
+{% endfor %}
+{% for sig in ref_model.output_signals %}
+    .{{sig.name if sig is mapping else sig}}(golden_{{sig.name if sig is mapping else sig}}){% if not loop.last %},{% endif %}
+
+{% endfor %}
+  );
+{% endif %}
+
+  // UVM config
+  initial begin
+    uvm_config_db#(virtual {{module_name}}_if)::set(null, "*", "vif", vif);
+{% for bfm in bfm_configs or [] %}
+    uvm_config_db#(virtual {{bfm.protocol}}_bfm)::set(null, "*", "{{bfm.protocol}}_bfm", u_{{bfm.protocol}}_bfm);
+{% endfor %}
+    run_test("{{module_name}}_test");
+  end
+endmodule

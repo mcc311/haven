@@ -1,0 +1,16 @@
+// Template-generated — pure boilerplate
+{% if agent_name is defined and agent_name %}
+class {{module_name}}_{{agent_name}}__sequencer extends uvm_sequencer #({{module_name}}_seq_item);
+  `uvm_component_utils({{module_name}}_{{agent_name}}__sequencer)
+  function new(string name = "{{module_name}}_{{agent_name}}__sequencer", uvm_component parent = null);
+    super.new(name, parent);
+  endfunction
+endclass
+{% else %}
+class {{module_name}}_sequencer extends uvm_sequencer #({{module_name}}_seq_item);
+  `uvm_component_utils({{module_name}}_sequencer)
+  function new(string name = "{{module_name}}_sequencer", uvm_component parent = null);
+    super.new(name, parent);
+  endfunction
+endclass
+{% endif %}
